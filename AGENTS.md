@@ -24,6 +24,9 @@ scripts/calibrate.sh follower|leader
 scripts/teleoperate.sh
 scripts/record.sh
 
+# Move the follower's joints with no leader arm (degrees; --list shows limits)
+scripts/command.sh wrist_flex=20
+
 # Create the project's Cloudflare R2 bucket (wrangler; bucket = repo name)
 ops/create-bucket.sh [bucket-name]
 

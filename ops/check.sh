@@ -30,8 +30,8 @@ repo_root="$(ops_repo_root)"
 cd "$repo_root" || exit 1
 
 # --- Configure your project here -------------------------------------------
-: "${CHECK_LINT:=}"    # e.g. npm run lint       / ruff check .      / cargo clippy
-: "${CHECK_TEST:=bash tests/test_scripts.sh}"   # runs each arm script in dry-run mode
+: "${CHECK_LINT:=ruff check src tests && ruff format --check src tests}"  # Python; shell is checked below
+: "${CHECK_TEST:=bash tests/test_scripts.sh && python -m pytest -q tests}"  # arm scripts in dry-run mode, then the Python tests
 : "${CHECK_BUILD:=}"   # e.g. npm run build      / python -m build   / cargo build
 # ---------------------------------------------------------------------------
 
@@ -64,7 +64,9 @@ run_step() {
   local name="$1" command="$2"
 
   if [[ -z "$command" ]]; then
-    echo "SKIP  ${name}: not configured (set CHECK_${name^^} in ops/check.sh)"
+    local upper_name
+    upper_name="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
+    echo "SKIP  ${name}: not configured (set CHECK_${upper_name} in ops/check.sh)"
     skipped+=("$name")
     return 0
   fi

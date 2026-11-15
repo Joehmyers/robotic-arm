@@ -31,6 +31,24 @@ expect "setup-motors.sh leader" lerobot-setup-motors --teleop.port=/dev/ttyTEST1
 expect "teleoperate.sh" lerobot-teleoperate --robot.id=follower_test --teleop.id=leader_test "index_or_path:\ 2"
 expect "record.sh" lerobot-record --dataset.repo_id=tester/demo --dataset.num_episodes=3 "--dataset.single_task=Test\ task"
 
+expect "command.sh" "src/arm_command.py" "--port /dev/ttyTEST0" "--id follower_test"
+expect "command.sh wrist_flex=20" "src/arm_command.py" wrist_flex=20
+expect "command.sh --list" "src/arm_command.py" --list
+
+# Without a calibration file for this arm, the script must say so and stop,
+# rather than connect and command a joint with no idea of its range.
+missing_calibration="$(DRY_RUN=0 "$root/scripts/command.sh" --list 2>&1)"
+if [[ "$missing_calibration" != *"no calibration file"* ]]; then
+  echo "FAIL  command.sh --list: no clear error for a missing calibration file" >&2
+  echo "      got: $missing_calibration" >&2
+  failures=$((failures + 1))
+fi
+if DRY_RUN=0 "$root/scripts/command.sh" --list >/dev/null 2>&1; then
+  echo "FAIL  command.sh --list succeeded with no calibration file" >&2
+  failures=$((failures + 1))
+fi
+
+
 # A bad role must fail, not guess.
 if "$root/scripts/calibrate.sh" elbow >/dev/null 2>&1; then
   echo "FAIL  calibrate.sh accepted an unknown arm role" >&2
