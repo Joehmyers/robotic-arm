@@ -17,7 +17,8 @@ The file names come from `FOLLOWER_ID` and `LEADER_ID` in
 
 Fill in once the files exist:
 
-- `follower_1.json`: <!-- e.g. "SO-101 follower, assembled 2026-11-20, label on base: F1" -->
+- `follower_1.json`: SO-101 follower, calibrated 2026-11-15 on this Mac,
+  port `/dev/tty.usbmodem5B901032021`. Add the label on its base.
 - `leader_1.json`: <!-- e.g. "SO-101 leader, assembled 2026-11-20, label on base: L1" -->
 
 ## Limit
