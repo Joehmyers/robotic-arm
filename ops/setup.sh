@@ -22,7 +22,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$(ops_repo_root)" || exit 1
 
 # --- Configure your project here -------------------------------------------
-: "${SETUP_INSTALL:=}"   # e.g. npm ci / uv sync / poetry install / cargo fetch
+: "${SETUP_INSTALL:=python -m pip install \"lerobot[feetech]\"}" # LeRobot with Feetech motor support
 # ---------------------------------------------------------------------------
 
 auto=0
