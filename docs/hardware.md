@@ -18,6 +18,21 @@ Update it whenever you rebuild an arm.
 | Follower | SO-101 | `follower_1` | <!-- fill in --> | <!-- date --> |
 | Leader | SO-101 | `leader_1` | <!-- fill in --> | <!-- date --> |
 
+## Camera
+
+| Item | Value |
+|------|-------|
+| Name macOS shows | USB HD Camera |
+| Camera number | 0 (the built-in camera is 1; check with `lerobot-find-cameras opencv`) |
+| Own size and speed | 1280 by 720 at 30 frames per second |
+| Size recorded | 640 by 480 at 30 frames per second (`machine.env`) |
+| Connection | its own USB cable to the computer, not the motor cable |
+| Mount | on the follower's wrist mount, looking along the gripper |
+| Tested | 2026-12-06: sharp at the gripper tips; wrist roll -90 to +90 degrees clear in a raised pose |
+
+On 2026-12-06 its picture was about one fifth as sharp as the Mac's built-in
+camera (sharpness 125 against 660), which is normal for a small board camera.
+
 ## Motor setup record
 
 `scripts/setup-motors.sh follower|leader` sets these. The SO-101 guide numbers

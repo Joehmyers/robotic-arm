@@ -1,6 +1,6 @@
 # Plan: Add the wrist camera to teleoperation and recording
 
-> **Status:** In Progress
+> **Status:** In Progress (steps 1 to 8 and 12 done; steps 9 to 11 wait for a USB hub so the leader can connect)
 
 ## Overview
 
@@ -57,13 +57,13 @@ contain before you record it.
        `lerobot-find-cameras --help` and use what it shows.
 - [x] 6. **Run the new script** against the real camera. Confirm the saved
        frame matches step 3 at the configured size.
-- [ ] 7. **Mount the camera.** Park the follower compact and release the motors
+- [x] 7. **Mount the camera.** Park the follower compact and release the motors
        first (`scripts/command.sh --release`), so the arm cannot move while your
        hands are near it. Fix the camera on the wrist or gripper mount. Route
        the cable with slack for the full wrist roll and tie it along the arm.
        Run `scripts/test-camera.sh` again: the frame should now show the
        gripper tips and the workspace.
-- [ ] 8. **Check the cable against the joints.** With the camera mounted, move
+- [x] 8. **Check the cable against the joints.** With the camera mounted, move
        the wrist through its range with `scripts/command.sh --seconds 4
        wrist_roll=-90`, then `wrist_roll=90`, then back to 0. Watch the cable
        the whole way. Stop and re-route if it pulls tight. Park and release
@@ -81,7 +81,7 @@ contain before you record it.
         the viewer to confirm the video is in the dataset. This uploads to
         Hugging Face, so say so before doing it, and delete the test dataset
         afterwards if you do not want it.
-- [ ] 12. **Document it.** In `README.md`, add a "Camera" section under
+- [x] 12. **Document it.** In `README.md`, add a "Camera" section under
         "Machine config": the commands from steps 2 and 5, the macOS
         permission prompt, and the Continuity Camera trap. In
         `docs/hardware.md`, record the camera model, its mount position and

@@ -63,6 +63,7 @@ To find a port: `scripts/find-port.sh`. To find a camera number:
 | Move the follower with the leader | `scripts/teleoperate.sh` |
 | Record a dataset | `scripts/record.sh` |
 | Move one joint by hand | `scripts/command.sh wrist_flex=20` |
+| Save one camera frame | `scripts/test-camera.sh` |
 
 Put `DRY_RUN=1` before any script to print the LeRobot command without running
 it.
@@ -127,6 +128,33 @@ the goal to that pose before switching them back on.
 
 It commands the follower only. The leader arm is an input device: you move it
 by hand and the follower copies it.
+
+## Camera
+
+The follower carries a USB camera on its wrist mount. It is not on the motor
+cable: it has its own USB cable to the computer.
+
+To set it up:
+
+1. Run `lerobot-find-cameras opencv`. It lists each camera with its number and
+   saves a picture from each into `outputs/captured_images/` (add
+   `--output-dir assets/camera` to put them in `assets/` instead). Open the
+   pictures to see which number is the arm camera. The built-in camera counts
+   too.
+2. Set `CAMERA_INDEX` in `config/machine.env` to that number. Leave
+   `CAMERA_WIDTH`, `CAMERA_HEIGHT` and `CAMERA_FPS` at 640, 480 and 30 unless
+   the camera cannot give them.
+3. Run `scripts/test-camera.sh`. It saves one frame to
+   `assets/camera/frame.png` using the same settings as `record.sh`, so what
+   you see is what a dataset holds.
+
+On macOS, run the camera commands from Terminal.app. The Claude desktop app
+cannot ask macOS for camera permission, so camera commands run from it fail
+with "not authorized to capture video".
+
+With the arm folded at rest, a wrist roll past about +63 degrees hits the
+shoulder with the camera mount. Turn the wrist roll back to 0 before you fold
+the arm. In a raised pose the roll turns the full -90 to +90 degrees.
 
 ## Calibration
 
