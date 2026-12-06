@@ -115,16 +115,31 @@ limp instead, which drops the arm under its own weight.
 One rule covers the whole script: **it holds unless you pass `--release`.**
 That includes a bare `scripts/command.sh` with no joint, which still ends with
 the motors on. Freeing an arm that was already loose costs nothing, but
-freeing one that an earlier move raised drops it, and the script cannot tell
-the two apart.
+freeing one that an earlier move raised drops it.
 
-Why it cannot tell: LeRobot's `Robot.connect` runs `configure`, whose body
-sits inside a `torque_disabled` block, and that block calls `enable_torque`
-when it exits whatever the state was before. So every connect energises the
-motors on the goal position left in their registers by whatever ran last,
-which can move the arm before this script sends anything. The script frees
-them again before it reads, so the reading is the arm's real pose, and sets
-the goal to that pose before switching them back on.
+A raised arm stays where it is from one run to the next. Two things make that
+so, both found on 2026-12-06, when a raised shoulder sank 20 degrees over
+three runs:
+
+- **The script configures the motors only when they need it.** LeRobot's
+  `Robot.connect` runs `configure` with the torque off for some 50 register
+  writes, long enough for a raised arm to sag. The settings stay in the motors,
+  so the script reads them first and configures only when one differs, which
+  is usually the first run after power-on. It says so when it does: support
+  the arm on that run if it is raised.
+- **A holding arm keeps its goal.** Under load a joint holds a few degrees
+  short of its goal (the shoulder about 3 to 5 degrees). If the motors were
+  already on, the script reads the pose without switching them off and plans a
+  move from the goal, not from that sagged reading. Writing the reading back
+  as the goal would lower the arm by the sag on every run.
+
+When the motors were off, or the script had to configure them, it frees them
+before it reads, so the reading is the arm's real pose, and sets the goal to
+that pose before switching them back on. That stops a goal left by whatever
+ran last from moving the arm.
+
+The same sag means a joint carrying weight stops a few degrees short of the
+number you gave. That is normal for these motors; it does not grow.
 
 It commands the follower only. The leader arm is an input device: you move it
 by hand and the follower copies it.

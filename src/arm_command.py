@@ -184,18 +184,84 @@ def read_present(robot) -> dict[str, float]:
     }
 
 
-def settle(robot) -> dict[str, float]:
-    """Free the motors, then read where the arm really is.
+def configure_settings(robot) -> dict[tuple[str, str], int]:
+    """The register values LeRobot's `configure` writes, keyed by (register, motor).
 
-    `Robot.connect` runs `configure`, whose body sits in LeRobot's
-    `torque_disabled` context manager. That manager calls `enable_torque` on
-    exit whatever the state was going in, so **every** connect leaves the
-    motors switched on, holding whatever goal position the last run left in
-    their registers. Freeing them first means the reading below is the arm's
-    real pose, and an arm asked only to report its position is left as it was
-    found: loose.
+    Copied from `SOFollower.configure` and `MotorsBus.configure_motors` in
+    LeRobot 0.7.0. If a later LeRobot changes them, `needs_configure` sees a
+    difference and configures every run, which is the old, safe behaviour.
     """
-    robot.bus.disable_torque()
+    config = robot.config
+    settings = {}
+    for motor in robot.bus.motors:
+        settings[("Return_Delay_Time", motor)] = 0
+        for name in ("Maximum_Acceleration", "Acceleration"):
+            if robot.bus._has_register(motor, name):
+                settings[(name, motor)] = 254
+        position_mode = robot.bus._definition(motor).operating_modes["position"]
+        settings[("Operating_Mode", motor)] = position_mode
+        settings[("P_Coefficient", motor)] = config.position_p_coefficient
+        settings[("I_Coefficient", motor)] = config.position_i_coefficient
+        settings[("D_Coefficient", motor)] = config.position_d_coefficient
+        if motor == GRIPPER:
+            settings[("Max_Torque_Limit", motor)] = 500
+            settings[("Protection_Current", motor)] = 250
+            settings[("Overload_Torque", motor)] = 25
+    return settings
+
+
+def needs_configure(robot) -> bool:
+    """True if any motor lacks a setting `configure` would write.
+
+    The settings stay in the motors between runs, so after the first connect
+    since power-on they are usually all in place already.
+    """
+    for (name, motor), value in configure_settings(robot).items():
+        if robot.bus.read(name, motor, normalize=False) != value:
+            return True
+    for motor, info in robot.bus.motors.items():
+        # configure_motors clears Phase bit 4 on the STS3215.
+        if info.model == "sts3215":
+            if robot.bus.read("Phase", motor, normalize=False) & 0x10:
+                return True
+    return False
+
+
+def connect(robot) -> bool:
+    """Open the port, configuring the motors only if they need it.
+
+    `Robot.connect` always runs `configure`, inside LeRobot's
+    `torque_disabled` block: the motors go limp for some 50 register writes,
+    and a raised arm sags under its own weight before they come back on.
+    Skipping `configure` when every setting is already in place means
+    connecting never touches the torque. Returns True if it configured.
+    """
+    robot.bus.connect()
+    if needs_configure(robot):
+        robot.configure()
+        return True
+    return False
+
+
+def motors_holding(robot) -> bool:
+    """True if every motor has its torque on, so the arm stands at its goal."""
+    states = robot.bus.sync_read("Torque_Enable", normalize=False)
+    return all(state == 1 for state in states.values())
+
+
+def settle(robot, holding: bool = False) -> dict[str, float]:
+    """Read where the arm really is, freeing the motors first unless `holding`.
+
+    When `configure` runs, it leaves the motors switched on, holding whatever
+    goal the last run left in their registers, which may not be where the arm
+    stands. Freeing them first means the reading is the arm's real pose.
+
+    When the motors were already on before this run connected (`holding`),
+    nothing new was energised: the arm stands at its goal. Freeing it then
+    would only drop a raised arm, so read without touching the torque.
+    """
+    if not holding:
+        robot.bus.disable_torque()
     return read_present(robot)
 
 
@@ -209,18 +275,37 @@ def engage(robot, present: dict[str, float]) -> None:
     robot.bus.enable_torque()
 
 
-def finish_read(robot, present: dict[str, float], release: bool) -> str:
+def start_pose(robot, present: dict[str, float], holding: bool) -> dict[str, float]:
+    """The pose a move starts from, with the motors on and holding it.
+
+    An arm that was already holding stays as it is, and the move starts from
+    its goal. Under load a joint holds a few degrees short of its goal, so
+    starting from the reading instead, and writing it back as the goal, would
+    lower a raised arm by that much on every run. An arm that was not holding
+    is engaged where it stands.
+    """
+    if holding:
+        goal = robot.bus.sync_read("Goal_Position")
+        return {joint: float(goal[joint]) for joint in present}
+    engage(robot, present)
+    return dict(present)
+
+
+def finish_read(
+    robot, present: dict[str, float], release: bool, holding: bool = False
+) -> str:
     """Leave the motors holding or free after a read, and say which.
 
     Holding is the default because the two mistakes are not equal. Freeing an
     arm that was already loose costs nothing; freeing one that a previous move
-    raised drops it under its own weight. The script cannot tell the two apart,
-    since `connect` switches the motors on either way, so it takes the harmless
-    option and leaves the choice to `--release`.
+    raised drops it under its own weight. A read never changes the goal of an
+    arm that was already holding (see `start_pose`); a loose arm is engaged
+    where it stands. `--release` leaves the motors off instead.
     """
     if release:
         return "motors off, so you can move it by hand"
-    engage(robot, present)
+    if not holding:
+        engage(robot, present)
     return "holding this pose; pass --release to free it"
 
 
@@ -375,9 +460,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        # calibrate=False on purpose: the default path calls input() and waits
-        # for ENTER, which would hang a script meant to run unattended.
-        robot.connect(calibrate=False)
+        # Not robot.connect(): that always runs configure with the torque off,
+        # which drops a raised arm. Our connect skips it when it can, and never
+        # calibrates (LeRobot's calibrate waits for ENTER, which would hang).
+        configured = connect(robot)
+        holding = not configured and motors_holding(robot)
     except Exception as error:
         print(f"error: cannot reach the arm on {args.port}: {error}", file=sys.stderr)
         print(
@@ -387,21 +474,27 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    if configured:
+        print(
+            "configured the motors (first run since power-on, or a setting had\n"
+            "changed); they were off while it ran, so a raised arm may have sagged"
+        )
+
     status = 0
     try:
-        present = settle(robot)
+        present = settle(robot, holding)
         if not assignments:
-            state = finish_read(robot, present, args.release)
+            state = finish_read(robot, present, args.release, holding)
             print(f"{args.id} is at ({state}):")
             print(describe(present, limits))
             return 0
 
-        target = resolve_targets(present, assignments, limits, args.relative)
+        start = start_pose(robot, present, holding)
+        target = resolve_targets(start, assignments, limits, args.relative)
         steps = step_count(args.seconds, args.hz)
         named = ", ".join(f"{joint}={target[joint]:.1f}" for joint in assignments)
         print(f"moving {named} over {args.seconds:.1f}s in {steps} steps")
-        engage(robot, present)
-        reached = move(robot, present, target, steps, args.hz, args.tolerance)
+        reached = move(robot, start, target, steps, args.hz, args.tolerance)
         print(f"{args.id} is at:")
         print(describe(reached, limits))
     except CommandError as error:
