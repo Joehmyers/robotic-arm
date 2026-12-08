@@ -63,6 +63,7 @@ To find a port: `scripts/find-port.sh`. To find a camera number:
 | Move the follower with the leader | `scripts/teleoperate.sh` |
 | Record a dataset | `scripts/record.sh` |
 | Move one joint by hand | `scripts/command.sh wrist_flex=20` |
+| Save one camera frame | `scripts/test-camera.sh` |
 
 Put `DRY_RUN=1` before any script to print the LeRobot command without running
 it.
@@ -114,19 +115,61 @@ limp instead, which drops the arm under its own weight.
 One rule covers the whole script: **it holds unless you pass `--release`.**
 That includes a bare `scripts/command.sh` with no joint, which still ends with
 the motors on. Freeing an arm that was already loose costs nothing, but
-freeing one that an earlier move raised drops it, and the script cannot tell
-the two apart.
+freeing one that an earlier move raised drops it.
 
-Why it cannot tell: LeRobot's `Robot.connect` runs `configure`, whose body
-sits inside a `torque_disabled` block, and that block calls `enable_torque`
-when it exits whatever the state was before. So every connect energises the
-motors on the goal position left in their registers by whatever ran last,
-which can move the arm before this script sends anything. The script frees
-them again before it reads, so the reading is the arm's real pose, and sets
-the goal to that pose before switching them back on.
+A raised arm stays where it is from one run to the next. Two things make that
+so, both found on 2026-12-06, when a raised shoulder sank 20 degrees over
+three runs:
+
+- **The script configures the motors only when they need it.** LeRobot's
+  `Robot.connect` runs `configure` with the torque off for some 50 register
+  writes, long enough for a raised arm to sag. The settings stay in the motors,
+  so the script reads them first and configures only when one differs, which
+  is usually the first run after power-on. It says so when it does: support
+  the arm on that run if it is raised.
+- **A holding arm keeps its goal.** Under load a joint holds a few degrees
+  short of its goal (the shoulder about 3 to 5 degrees). If the motors were
+  already on, the script reads the pose without switching them off and plans a
+  move from the goal, not from that sagged reading. Writing the reading back
+  as the goal would lower the arm by the sag on every run.
+
+When the motors were off, or the script had to configure them, it frees them
+before it reads, so the reading is the arm's real pose, and sets the goal to
+that pose before switching them back on. That stops a goal left by whatever
+ran last from moving the arm.
+
+The same sag means a joint carrying weight stops a few degrees short of the
+number you gave. That is normal for these motors; it does not grow.
 
 It commands the follower only. The leader arm is an input device: you move it
 by hand and the follower copies it.
+
+## Camera
+
+The follower carries a USB camera on its wrist mount. It is not on the motor
+cable: it has its own USB cable to the computer.
+
+To set it up:
+
+1. Run `lerobot-find-cameras opencv`. It lists each camera with its number and
+   saves a picture from each into `outputs/captured_images/` (add
+   `--output-dir assets/camera` to put them in `assets/` instead). Open the
+   pictures to see which number is the arm camera. The built-in camera counts
+   too.
+2. Set `CAMERA_INDEX` in `config/machine.env` to that number. Leave
+   `CAMERA_WIDTH`, `CAMERA_HEIGHT` and `CAMERA_FPS` at 640, 480 and 30 unless
+   the camera cannot give them.
+3. Run `scripts/test-camera.sh`. It saves one frame to
+   `assets/camera/frame.png` using the same settings as `record.sh`, so what
+   you see is what a dataset holds.
+
+On macOS, run the camera commands from Terminal.app. The Claude desktop app
+cannot ask macOS for camera permission, so camera commands run from it fail
+with "not authorized to capture video".
+
+With the arm folded at rest, a wrist roll past about +63 degrees hits the
+shoulder with the camera mount. Turn the wrist roll back to 0 before you fold
+the arm. In a raised pose the roll turns the full -90 to +90 degrees.
 
 ## Calibration
 

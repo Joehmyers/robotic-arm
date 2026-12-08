@@ -22,7 +22,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$(ops_repo_root)" || exit 1
 
 # --- Configure your project here -------------------------------------------
-: "${SETUP_INSTALL:=python -m pip install \"lerobot[feetech]\"}" # LeRobot with Feetech motor support
+# LeRobot with Feetech motor support, plus the lint and test tools that
+# ops/check.sh runs. Ruff is pinned because its formatter changes between
+# versions, and CI must format the same way as the machine that wrote the code.
+: "${SETUP_INSTALL:=python -m pip install \"lerobot[feetech]\" ruff==0.15.21 pytest}"
 # ---------------------------------------------------------------------------
 
 auto=0

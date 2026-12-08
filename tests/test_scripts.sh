@@ -31,6 +31,8 @@ expect "setup-motors.sh leader" lerobot-setup-motors --teleop.port=/dev/ttyTEST1
 expect "teleoperate.sh" lerobot-teleoperate --robot.id=follower_test --teleop.id=leader_test "index_or_path:\ 2"
 expect "record.sh" lerobot-record --dataset.repo_id=tester/demo --dataset.num_episodes=3 "--dataset.single_task=Test\ task"
 
+expect "test-camera.sh" "src/camera_frame.py" "--index 2" "--width 640" "--height 480" "--fps 30" "assets/camera/frame.png"
+
 expect "command.sh" "src/arm_command.py" "--port /dev/ttyTEST0" "--id follower_test"
 expect "command.sh wrist_flex=20" "src/arm_command.py" wrist_flex=20
 expect "command.sh --list" "src/arm_command.py" --list
@@ -49,6 +51,16 @@ if DRY_RUN=0 "$root/scripts/command.sh" --list >/dev/null 2>&1; then
 fi
 
 
+nocam="$(mktemp)"
+trap 'rm -f "$nocam"' EXIT
+{ cat "$ARM_CONFIG"; echo "CAMERA_INDEX="; } > "$nocam"
+
+# test-camera.sh needs a camera number, and must say so when it is empty.
+if ARM_CONFIG="$nocam" DRY_RUN=0 "$root/scripts/test-camera.sh" >/dev/null 2>&1; then
+  echo "FAIL  test-camera.sh succeeded with CAMERA_INDEX empty" >&2
+  failures=$((failures + 1))
+fi
+
 # A bad role must fail, not guess.
 if "$root/scripts/calibrate.sh" elbow >/dev/null 2>&1; then
   echo "FAIL  calibrate.sh accepted an unknown arm role" >&2
@@ -56,9 +68,6 @@ if "$root/scripts/calibrate.sh" elbow >/dev/null 2>&1; then
 fi
 
 # No camera number means no camera option.
-nocam="$(mktemp)"
-trap 'rm -f "$nocam"' EXIT
-{ cat "$ARM_CONFIG"; echo "CAMERA_INDEX="; } > "$nocam"
 if ARM_CONFIG="$nocam" "$root/scripts/teleoperate.sh" 2>&1 | grep -q cameras; then
   echo "FAIL  teleoperate.sh passed a camera with CAMERA_INDEX empty" >&2
   failures=$((failures + 1))

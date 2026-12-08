@@ -297,3 +297,154 @@ def test_a_read_with_release_leaves_the_motors_off(present):
     state = arm_command.finish_read(arm, present, release=True)
     assert arm.calls == []
     assert "off" in state
+
+
+# --- connecting without dropping a raised arm --------------------------------
+#
+# LeRobot's `connect` runs `configure` with the torque off, and `settle` used
+# to switch it off again to read the pose. A raised arm sagged under its own
+# weight in both gaps, about 20 degrees at the shoulder over three runs on
+# 2026-12-06. These tests pin down when the torque may go off.
+
+
+class _Definition:
+    operating_modes = {"position": 0, "velocity": 1}
+
+
+class _Motor:
+    model = "sts3215"
+
+
+class _Config:
+    position_p_coefficient = 16
+    position_i_coefficient = 0
+    position_d_coefficient = 32
+
+
+class ConfiguredArm(RecordingArm):
+    """A RecordingArm whose bus also holds the registers `configure` writes."""
+
+    def __init__(self, positions: dict[str, float]):
+        super().__init__(positions)
+        self.config = _Config()
+        self.bus = self._RegisterBus(self)
+        self.registers = {
+            (name, motor): value
+            for (name, motor), value in arm_command.configure_settings(self).items()
+        }
+        for motor in arm_command.JOINTS:
+            self.registers[("Phase", motor)] = 0
+            self.registers[("Torque_Enable", motor)] = 1
+            # Under load a holding joint sits a little short of its goal.
+            self.registers[("Goal_Position", motor)] = positions[motor] + 3.0
+
+    def configure(self):
+        self.calls.append("configure")
+
+    class _RegisterBus(RecordingArm._Bus):
+        motors = {joint: _Motor() for joint in arm_command.JOINTS}
+
+        def connect(self):
+            self.arm.calls.append("connect")
+
+        def read(self, name, motor, normalize=True):
+            return self.arm.registers[(name, motor)]
+
+        def sync_read(self, name, motors=None, normalize=True):
+            return {motor: self.arm.registers[(name, motor)] for motor in self.motors}
+
+        def _has_register(self, motor, name):
+            return True
+
+        def _definition(self, motor):
+            return _Definition()
+
+
+def test_connect_skips_configure_when_the_motors_hold_the_settings(present):
+    arm = ConfiguredArm(present)
+    assert arm_command.connect(arm) is False
+    # No configure means no torque_disabled block, so a raised arm never drops.
+    assert arm.calls == ["connect"]
+
+
+def test_connect_configures_when_a_setting_differs(present):
+    arm = ConfiguredArm(present)
+    arm.registers[("P_Coefficient", "elbow_flex")] = 32
+    assert arm_command.connect(arm) is True
+    assert arm.calls == ["connect", "configure"]
+
+
+def test_connect_configures_when_the_gripper_limit_differs(present):
+    arm = ConfiguredArm(present)
+    # A power cycle can reset the gripper's torque cap; it must come back.
+    arm.registers[("Max_Torque_Limit", "gripper")] = 1000
+    assert arm_command.connect(arm) is True
+
+
+def test_connect_configures_when_the_phase_bit_is_set(present):
+    arm = ConfiguredArm(present)
+    arm.registers[("Phase", "wrist_roll")] = 0x10
+    assert arm_command.connect(arm) is True
+
+
+def test_motors_holding_when_every_motor_is_on(present):
+    arm = ConfiguredArm(present)
+    assert arm_command.motors_holding(arm) is True
+
+
+def test_motors_not_holding_when_one_motor_is_off(present):
+    arm = ConfiguredArm(present)
+    arm.registers[("Torque_Enable", "gripper")] = 0
+    assert arm_command.motors_holding(arm) is False
+
+
+def test_settle_keeps_holding_motors_on(present):
+    arm = ConfiguredArm(present)
+    assert arm_command.settle(arm, holding=True) == present
+    # The arm is standing at its goal, so switching it off would only drop it.
+    assert arm.calls == ["read"]
+
+
+def test_settle_still_frees_motors_that_are_not_holding(present):
+    arm = ConfiguredArm(present)
+    assert arm_command.settle(arm, holding=False) == present
+    assert arm.calls == ["disable_torque", "read"]
+
+
+# --- holding without ratcheting down -----------------------------------------
+#
+# A loaded joint holds a few degrees short of its goal. Rewriting the goal to
+# that sagged reading on every run lowered the shoulder about 2.5 degrees per
+# run on 2026-12-06. A holding arm's goal must only change during a move.
+
+
+def test_a_read_leaves_a_holding_arm_alone(present):
+    arm = ConfiguredArm(present)
+    state = arm_command.finish_read(arm, present, release=False, holding=True)
+    assert arm.calls == []
+    assert "holding" in state
+
+
+def test_a_read_still_engages_an_arm_that_was_not_holding(present):
+    arm = ConfiguredArm(present)
+    arm_command.finish_read(arm, present, release=False, holding=False)
+    assert [c if isinstance(c, str) else c[0] for c in arm.calls] == [
+        "send",
+        "enable_torque",
+    ]
+
+
+def test_a_holding_arm_moves_from_its_goal_not_its_sagged_reading(present):
+    arm = ConfiguredArm(present)
+    start = arm_command.start_pose(arm, present, holding=True)
+    assert start == {joint: value + 3.0 for joint, value in present.items()}
+    # Nothing is written: the motors already hold that goal.
+    assert arm.calls == []
+
+
+def test_an_arm_that_was_not_holding_moves_from_where_it_stands(present):
+    arm = ConfiguredArm(present)
+    start = arm_command.start_pose(arm, present, holding=False)
+    assert start == present
+    sent = next(call[1] for call in arm.calls if call[0] == "send")
+    assert sent == present
